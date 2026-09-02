@@ -29,7 +29,7 @@ export function RoleSidebar() {
     return null;
   }
 
-  const sections = NAVIGATION_ITEMS[role] || [];
+  const sections = NAVIGATION_ITEMS[role as keyof typeof NAVIGATION_ITEMS] || [];
 
   const handleLogout = () => {
     logout();
