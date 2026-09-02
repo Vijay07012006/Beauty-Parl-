@@ -1,19 +1,9 @@
 import { create } from 'zustand';
 import { api } from '@/lib/api';
+import { User } from 'shared-types';
 
-interface User {
-  id: number;
-  email: string;
-  name: string;
-  role: 'user' | 'admin' | 'super_admin' | 'vendor';
-  phone?: string;
-  isVerified?: boolean;
-  loyaltyPoints?: number;
-  loyaltyTier?: string;
-  totalSpent?: number;
-  birthday?: string;
-  isTwoFactorEnabled?: boolean;
-}
+export type { User };
+
 
 interface AuthStore {
   user: User | null;
