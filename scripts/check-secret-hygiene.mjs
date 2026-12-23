@@ -6,6 +6,7 @@ const rules = [
   ['Credential in PostgreSQL URI', /postgres(?:ql)?:\/\/[^/\s"'<>]+:[^/\s"'<>]+@/i],
   ['Credential in Redis URI', /rediss?:\/\/[^/\s"'<>]+:[^/\s"'<>]+@/i],
   ['Provider-key signature', /(?:xkeysib-[A-Za-z0-9_-]{20,}|sk_(?:live|test)_[A-Za-z0-9]{15,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,})/],
+  ['Credential-like URL query parameter', /https?:\/\/[^\s"'<>]*[?&](?:token|access_token|api[_-]?key|secret|password)=[A-Za-z0-9._~%+\/-]{10,}/i],
   ['Private-key signature', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/]
 ];
 const paths=execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean);
