@@ -16,7 +16,7 @@ establish that every integration has been configured or verified live.
 | Web | Next.js, React, TypeScript, Tailwind CSS, localized routes |
 | API | NestJS, TypeScript, REST controllers, JWT/passport authentication, WebSocket modules |
 | Data | PostgreSQL and TypeORM entities/migrations |
-| Background work | Redis, Bull queues, Nest scheduled tasks |
+| Background work | Redis-backed ephemeral state, Nest scheduled tasks (Bull dependencies declared; no active queue registrations verified) |
 | Shared code | `packages/shared-types` workspace |
 | Development | pnpm workspaces, Turborepo; Docker Compose for PostgreSQL, Redis, Prometheus and Grafana |
 
@@ -67,7 +67,12 @@ frozen dependency install, Nest API build, existing API controller unit
 test, Next production build with a dummy loopback API URL, and credential
 configuration tests completed successfully. No application server,
 production database, payment, email or AI provider was exercised.
-These are build and limited test results, not blanket end-to-end certification.
+The subsequent OTP security changes were recompiled and tested against a
+disposable local Redis process. Concurrent OTP issue, one-use verification,
+attempt locking, partial-failure handling and unavailable-store boundaries
+were checked using synthetic inputs, without a real email call. Frontend
+build code was unchanged by these API/security changes. These are build and
+limited test results, not blanket end-to-end certification.
 
 ```sh
 pnpm --filter api run build

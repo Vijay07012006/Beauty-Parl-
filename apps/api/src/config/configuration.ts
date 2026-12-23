@@ -21,7 +21,7 @@ export default () => ({
 
   // ========== ✅ YAHAN REDIS CONFIG ADD KARO ==========
   redis: {
-    url: process.env.REDIS_URL || 'redis://localhost:6379',
+    url: process.env.REDIS_URL || (process.env.NODE_ENV === 'production' ? undefined : 'redis://localhost:6379'),
   },
   // ====================================================
 
