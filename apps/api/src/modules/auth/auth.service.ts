@@ -187,6 +187,9 @@ export class AuthService {
       );
     }
 
+    // Refuse registration when the verification store is unavailable.
+    this.otpService.assertAvailable();
+
     // âœ… Check if user exists (indexed query) — generic error to prevent account enumeration (M6)
     const existing = await this.userRepository.findOne({ where: { email } });
     if (existing) {
@@ -195,6 +198,9 @@ export class AuthService {
 
     // OWASP recommends >= 10 rounds for bcrypt in 2026
     const hashedPassword = await bcrypt.hash(password, 10);
+
+    // Commit the OTP atomically before creating an account or scheduling email.
+    const otp = await this.otpService.generateAndStoreOtp(email);
 
     // âœ… Create user (single query)
     const user = this.userRepository.create({
@@ -225,15 +231,6 @@ export class AuthService {
           err.message,
         );
       }
-    }
-
-    // âœ… Generate OTP (non-blocking, fast Redis)
-    let otp = '';
-    try {
-      otp = await this.otpService.generateAndStoreOtp(email);
-    } catch (err: any) {
-      console.log('âš ï¸ OTP generation failed:', err.message);
-      // Still return success â€” user can resend OTP later
     }
 
     // âœ… Send OTP via email (non-blocking)
@@ -511,7 +508,8 @@ export class AuthService {
       throw new BadRequestException('Invalid or expired OTP');
     }
 
-    await this.userRepository.update({ email }, { isVerified: true });
+    const result = await this.userRepository.update({ email: email.trim().toLowerCase(), isVerified: false }, { isVerified: true });
+    if (result.affected !== 1) throw new BadRequestException('Invalid or expired OTP');
     return { success: true, message: 'Account verified successfully' };
   }
 
@@ -639,11 +637,12 @@ export class AuthService {
   }
 
   async resendOtp(email: string): Promise<void> {
-    const user = await this.userRepository.findOne({ where: { email } });
-    if (!user) {
-      throw new BadRequestException('User not found');
-    }
-    await this.otpService.resendOtp(email);
+    this.otpService.assertAvailable();
+    const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!normalized) return;
+    const user = await this.userRepository.findOne({ where: { email: normalized } });
+    if (!user || user.isVerified || user.isActive === false) return;
+    await this.otpService.resendOtp(normalized);
     await this.auditLogsService.log('USER_OTP_RESENT', email, user.id);
   }
 

@@ -6,7 +6,7 @@ services:
     container_name: beauty-postgres
     environment:
       POSTGRES_USER: beauty
-      POSTGRES_PASSWORD: beauty123
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your local environment}
       POSTGRES_DB: beauty
     ports:
       - "127.0.0.1:5433:5432"
@@ -42,7 +42,7 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in your local environment}
       - GF_INSTALL_PLUGINS=grafana-piechart-panel
     depends_on:
       - prometheus

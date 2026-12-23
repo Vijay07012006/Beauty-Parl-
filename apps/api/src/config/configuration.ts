@@ -14,17 +14,14 @@ export default () => ({
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT || '5433', 10),
     username: process.env.DB_USERNAME || 'beauty',
-    // M-4: no hardcoded production credential fallback — only local dev gets a default
-    password:
-      process.env.NODE_ENV === 'production'
-        ? process.env.DB_PASSWORD
-        : process.env.DB_PASSWORD || 'beauty123',
+    // Local installations also need an explicitly supplied password.
+    password: process.env.DATABASE_URL ? undefined : getEnv('DB_PASSWORD'),
     database: process.env.DB_NAME || 'beauty',
   },
 
   // ========== ✅ YAHAN REDIS CONFIG ADD KARO ==========
   redis: {
-    url: process.env.REDIS_URL || 'redis://localhost:6379',
+    url: process.env.REDIS_URL || (process.env.NODE_ENV === 'production' ? undefined : 'redis://localhost:6379'),
   },
   // ====================================================
 

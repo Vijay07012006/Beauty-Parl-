@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
@@ -16,18 +16,19 @@ export class RedisService implements OnModuleDestroy {
   constructor(private config: ConfigService) {
     const url = this.config.get<string>('redis.url') || process.env.REDIS_URL;
     const isRedisDisabled =
-      process.env.REDIS_DISABLED === 'true' || !url;
+      process.env.REDIS_DISABLED === 'true' || !url || !this.validConnectionUrl(url);
 
     if (isRedisDisabled) {
       console.warn(
-        '⚠️ [Redis] Redis is disabled or REDIS_URL omitted. Using in-memory fallback store.',
+        '⚠️ [Redis] Redis unavailable or unsafe configuration. Non-security cache only may use memory.',
       );
       this.client = null;
     } else {
       try {
         this.client = new Redis(url, {
           connectTimeout: 3000,
-          maxRetriesPerRequest: 1,
+          maxRetriesPerRequest: 0,
+          autoResendUnfulfilledCommands: false,
           retryStrategy: (times) => {
             if (times > 3) {
               return null; // Stop reconnect spamming if Redis server is down
@@ -35,26 +36,50 @@ export class RedisService implements OnModuleDestroy {
             return Math.min(times * 200, 1000);
           },
           enableReadyCheck: true,
+          enableOfflineQueue: false,
+          commandTimeout: 3000,
           lazyConnect: true,
+          ...(new URL(url).protocol === 'rediss:' ? { tls: { rejectUnauthorized: true } } : {}),
         });
 
-        this.client.connect().catch((err) => {
-          console.warn(
-            '⚠️ [Redis] Connection failed, falling back to memory store:',
-            err.message,
-          );
+        this.client.on('error', () => {
+          console.warn('[Redis] Client unavailable.');
         });
-
-        this.client.on('error', (err) => {
-          console.warn('⚠️ [Redis] Client error:', err.message);
+        this.client.connect().catch(() => {
+          console.warn('[Redis] Connection unavailable; non-security cache may fall back.');
         });
-      } catch (err: any) {
-        console.error(
-          '⚠️ [Redis] Failed to initialize Redis client:',
-          err.message,
-        );
+      } catch {
+        console.error('[Redis] Failed to initialize connection.');
         this.client = null;
       }
+    }
+  }
+
+  private validConnectionUrl(value: string): boolean {
+    try {
+      const parsed = new URL(value);
+      if (value.trim() !== value || !parsed.hostname || parsed.search || parsed.hash) return false;
+      if (process.env.NODE_ENV === 'production') {
+        return value.startsWith('rediss://') && parsed.protocol === 'rediss:' &&
+          !!parsed.password && ['', '/', '/0'].includes(parsed.pathname);
+      }
+      return parsed.protocol === 'redis:' || parsed.protocol === 'rediss:';
+    } catch { return false; }
+  }
+
+  // Security-critical operations must never read/write the cache fallback.
+  async evalSecurity(script: string, keys: string[], args: string[]): Promise<number> {
+    if (!this.isEnabled() || !this.client) {
+      throw new ServiceUnavailableException('Verification service unavailable.');
+    }
+    try {
+      const result = await this.client.eval(script, keys.length, ...keys.map(key => this.prefix + key), ...args);
+      if (!Number.isInteger(result)) throw new Error('Invalid security response');
+      return result as number;
+    } catch {
+      // No provider payload, URL, key or error is logged. An uncertain write
+      // is not replayed or silently transferred to a local process.
+      throw new ServiceUnavailableException('Verification service unavailable.');
     }
   }
 
@@ -63,6 +88,7 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async set(key: string, value: string, ttl?: number): Promise<void> {
+    if (key.startsWith('otp:')) throw new ServiceUnavailableException('Verification service unavailable.');
     const prefixedKey = `${this.prefix}${key}`;
     if (
       this.client &&
@@ -75,11 +101,8 @@ export class RedisService implements OnModuleDestroy {
           await this.client.set(prefixedKey, value);
         }
         return;
-      } catch (err: any) {
-        console.warn(
-          '⚠️ [Redis] set operation failed, writing to in-memory store:',
-          err.message,
-        );
+      } catch {
+        console.warn('⚠️ [Redis] set operation failed, writing to in-memory store:');
       }
     }
     const expiresAt = ttl ? Date.now() + ttl * 1000 : undefined;
@@ -87,6 +110,7 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async get(key: string): Promise<string | null> {
+    if (key.startsWith('otp:')) throw new ServiceUnavailableException('Verification service unavailable.');
     const prefixedKey = `${this.prefix}${key}`;
     if (
       this.client &&
@@ -95,11 +119,8 @@ export class RedisService implements OnModuleDestroy {
       try {
         const val = await this.client.get(prefixedKey);
         if (val !== null) return val;
-      } catch (err: any) {
-        console.warn(
-          '⚠️ [Redis] get operation failed, checking in-memory store:',
-          err.message,
-        );
+      } catch {
+        console.warn('⚠️ [Redis] get operation failed, checking in-memory store:');
       }
     }
     const item = this.inMemoryMap.get(prefixedKey);
@@ -112,6 +133,7 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async del(key: string): Promise<void> {
+    if (key.startsWith('otp:')) throw new ServiceUnavailableException('Verification service unavailable.');
     const prefixedKey = `${this.prefix}${key}`;
     if (
       this.client &&
@@ -119,8 +141,8 @@ export class RedisService implements OnModuleDestroy {
     ) {
       try {
         await this.client.del(prefixedKey);
-      } catch (err: any) {
-        console.warn('⚠️ [Redis] del operation failed:', err.message);
+      } catch {
+        console.warn('⚠️ [Redis] del operation failed:');
       }
     }
     this.inMemoryMap.delete(prefixedKey);

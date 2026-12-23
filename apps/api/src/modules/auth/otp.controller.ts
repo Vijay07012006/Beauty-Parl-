@@ -1,4 +1,4 @@
-import { Controller, Post, Body, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Body, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { OtpService } from './otp.service';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -20,25 +20,29 @@ export class OtpController {
     if (!isValid) {
       throw new BadRequestException('Invalid or expired OTP');
     }
-    await this.userRepo.update({ email: body.email }, { isVerified: true });
+    const result = await this.userRepo.update({ email: body.email.trim().toLowerCase(), isVerified: false }, { isVerified: true });
+    if (result.affected !== 1) throw new BadRequestException('Invalid or expired OTP');
     return { success: true, message: 'Account verified successfully' };
   }
 
   @Post('resend-otp')
   @Throttle({ default: { limit: 3, ttl: 60000 } }) // Max 3 resends per 60s
   async resendOtp(@Body() body: { email: string }) {
-    if (!body.email) {
+    if (typeof body?.email !== 'string' || !body.email.trim() || body.email.length > 254) {
       throw new BadRequestException('Email is required');
     }
-    // Do NOT reveal whether the account exists — generic success (M6)
-    try {
-      // resendOtp already generates AND emails the OTP (handles the 60s cooldown)
-      await this.otpService.resendOtp(body.email.trim().toLowerCase());
-    } catch (err: any) {
-      if (err?.response?.message?.includes('wait')) {
-        throw err; // still surface the cooldown to the legit user
+    // Same unavailable response for every address. Do not issue OTPs to
+    // unknown or already verified accounts; cooldown and lockout remain
+    // generic to avoid revealing account existence.
+    this.otpService.assertAvailable();
+    const email = body.email.trim().toLowerCase();
+    const user = await this.userRepo.findOne({ where: { email } });
+    if (user && !user.isVerified && user.isActive !== false) {
+      try {
+        await this.otpService.resendOtp(email);
+      } catch (err) {
+        if (err instanceof ServiceUnavailableException) throw err;
       }
-      // swallow unknown-email / send errors — keep enumeration closed
     }
     return {
       success: true,
